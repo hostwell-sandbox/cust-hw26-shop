@@ -1,0 +1,58 @@
+# Pull-request checks for App 1. Both jobs must pass before a PR can merge (branch protection).
+#   test       - unit tests, no Azure access at all
+#   bicep-plan - logs in as the read-only "plan" identity and posts a what-if of the infra change
+name: ci
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+  id-token: write
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - run: npm ci
+      - run: npm test
+
+  bicep-plan:
+    runs-on: ubuntu-latest
+    # PRs from forks never get an OIDC token, so this job only runs for branches in this repo.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - uses: actions/checkout@v6
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID_PLAN }}   # read-only identity, subject = pull_request
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Lint and build (restores modules from the private registry)
+        run: |
+          az bicep install
+          az bicep lint --file infra/main.bicep
+          az bicep build --file infra/main.bicep --stdout > /dev/null
+      - name: What-if (preview of changes)
+        env:
+          CODE: ${{ vars.CODE }}
+          DEPLOY_PRINCIPAL_ID: ${{ vars.PRODUCTION_PRINCIPAL_ID }}
+          ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
+        run: |
+          az deployment group what-if \
+            --resource-group "${{ vars.AZURE_RG }}" \
+            --template-file infra/main.bicep \
+            --parameters infra/main.bicepparam \
+            --result-format FullResourcePayloads --validation-level ProviderNoRbac | tee whatif.txt
+          {
+            echo "### Bicep what-if for ${{ vars.AZURE_RG }}"
+            echo '```'
+            sed 's/\x1b\[[0-9;]*m//g' whatif.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

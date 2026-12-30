@@ -1,0 +1,72 @@
+# Builds and deploys App 1's CODE when src/ changes on main. Infra must already exist.
+#   build  -> test, stamp version.txt with the commit SHA, zip, upload artifact
+#   deploy -> environment 'production' (main only), zip deploy, smoke test that the new SHA is live
+name: deploy
+on:
+  push:
+    branches: [main]
+    paths: ['src/**', 'package.json', 'package-lock.json', '.github/workflows/deploy.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: deploy-${{ github.repository }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - run: npm ci
+      - run: npm test
+      - name: Package
+        run: |
+          echo "${GITHUB_SHA::7}" > version.txt
+          # No runtime dependencies in this app. A real app would add: npm ci --omit=dev && zip node_modules too.
+          zip -qr release.zip src package.json version.txt
+          ls -l release.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: release.zip
+          retention-days: 7
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://${{ vars.WEBAPP_NAME }}.azurewebsites.net
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}   # production identity: Website Contributor on this one site
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Zip deploy
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.WEBAPP_NAME }}
+          package: release.zip
+      - name: Smoke test (health + correct version live)
+        run: |
+          url="https://${{ vars.WEBAPP_NAME }}.azurewebsites.net"
+          want="${GITHUB_SHA::7}"
+          for i in $(seq 1 30); do
+            got=$(curl -fsS "$url/api/info" | jq -r .version || true)
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$url/health" || true)
+            echo "try $i: health=$code version=$got (want $want)"
+            if [ "$code" = "200" ] && [ "$got" = "$want" ]; then
+              echo "### Live: $url version $got" >> "$GITHUB_STEP_SUMMARY"; exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Smoke test failed: $url not serving $want"
+          exit 1
