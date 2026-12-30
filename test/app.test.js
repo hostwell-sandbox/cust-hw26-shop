@@ -19,7 +19,7 @@ test('/api/info reports version from APP_VERSION', () => withServer(async base =
   process.env.APP_VERSION = 'abc123';
   const body = await (await fetch(`${base}/api/info`)).json();
   assert.equal(body.version, 'abc123');
-  assert.equal(body.app, 'cust-tst-hello');
+  assert.equal(body.app, 'cust-hw26-shop');
 }));
 
 test('unknown path is 404', () => withServer(async base => {

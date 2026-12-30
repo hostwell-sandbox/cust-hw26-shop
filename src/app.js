@@ -19,7 +19,7 @@ const fileVersion = readVersionFile();
 
 export function info() {
   return {
-    app: 'cust-tst-hello',
+    app: 'cust-hw26-shop',
     version: process.env.APP_VERSION ?? fileVersion ?? 'local',
     slot: process.env.SLOT_NAME ?? 'local',
     region: process.env.REGION_NAME ?? 'local',
