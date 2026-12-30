@@ -1,4 +1,4 @@
-# cust-tst-hello
+# cust-hw26-shop
 
 Customer app repo (test). Layout follows the hosting standard:
 - `infra/` - Bicep for this app, using pinned kit modules (`br/kit:<module>:v0.1.0`)

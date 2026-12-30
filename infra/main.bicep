@@ -6,7 +6,7 @@ targetScope = 'resourceGroup'
 @description('Customer/test code, e.g. tst')
 param code string
 
-param app string = 'hello'
+param app string = 'shop'
 
 @allowed([
   'prod'
@@ -92,7 +92,7 @@ module ag 'br/kit:action-group:v0.2.0' = {
   name: 'action-group'
   params: {
     name: base
-    shortName: 'hello-${code}'
+    shortName: 'shop-${code}'
     emails: [
       alertEmail
     ]
